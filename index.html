@@ -1,57 +1,99 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Number Guessing Game</title>
+<style>
+  body { font-family: sans-serif; max-width: 800px; margin: 20px auto; }
+  .lastResult { color: white; padding: 3px; margin: 5px 0; }
+  .high { background-color: #d9534f; }
+  .low { background-color: #f0ad4e; }
+  .correct { background-color: #5cb85c; }
+</style>
 </head>
 <body>
-    <h1>Guess the Number (1-100)</h1>
-    <input type="number" id="userGuess" placeholder="Enter your guess">
-    <button onclick="checkGuess()">Check Guess</button>
-    <p id="message"></p> 
-    
-   
-    <button onclick="resetGame()">Reset Game</button> 
-    
-   
-    <script>
+  <h1>Number Guessing Game</h1>
+  <p>I'm thinking of a number between 1 and 100. Can you guess it in 10 turns?</p>
+  
+  <label for="guessField">Enter a guess: </label>
+  <input type="number" id="guessField" min="1" max="100">
+  <input type="button" value="Submit Guess" id="guessSubmit">
+  
+  <p class="lastResult"></p>
+  <p class="lowOrHi"></p>
+  <p>Previous Guesses: <span class="guesses"></span></p>
 
+  <script>
+    let randomNumber = Math.floor(Math.random() * 100) + 1;
+    let guesses = document.querySelector(".guesses");
+    let lastResult = document.querySelector(".lastResult");
+    let lowOrHi = document.querySelector(".lowOrHi");
+    let guessSubmit = document.querySelector("#guessSubmit");
+    let guessField = document.querySelector("#guessField");
+    let guessCount = 1;
+    let resetButton;
 
-        // Generate random number between 1 and 100
-        const randomNumber = Math.floor(Math.random() * 100) + 1;
-        let attempts = 0;
-    
-    
+    function checkGuess() {
+      let userGuess = Number(guessField.value);
+      
+      if (guessCount === 1) {
+        guesses.textContent = "";
+      }
+      guesses.textContent += userGuess + " ";
 
-        function checkGuess() {
-            const userGuess = parseInt(document.getElementById("userGuess").value);
-            const messageEl = document.getElementById("message");
-            attempts++;
-
-            if (isNaN(userGuess) || userGuess < 1 || userGuess > 100) {
-                messageEl.textContent = "Please enter a valid number between 1 and 100.";
-            } else if (userGuess === randomNumber) {
-                messageEl.textContent = `Congratulations! You guessed it in ${attempts} attempts.`;
-                // Disable input after win
-                document.getElementById("userGuess").disabled = true;
-
-            } else if (userGuess < randomNumber) {
-                messageEl.textContent = "Too low! Try again.";
-            } else {
-                messageEl.textContent = "Too high! Try again.";
-            }
-
-            
+      if (userGuess === randomNumber) {
+        lastResult.textContent = "Congratulations! You got it right!";
+        lastResult.className = "lastResult correct";
+        setGameOver();
+      } else if (guessCount === 10) {
+        lastResult.textContent = "!!!GAME OVER!!!";
+        setGameOver();
+      } else {
+        lastResult.textContent = "Wrong!";
+        lastResult.className = "lastResult";
+        if (userGuess < randomNumber) {
+          lowOrHi.textContent = "Last guess was too low!";
+          lowOrHi.className = "lowOrHi low";
+        } else if (userGuess > randomNumber) {
+          lowOrHi.textContent = "Last guess was too high!";
+          lowOrHi.className = "lowOrHi high";
         }
-        
-        function resetGame() {
-                
-        document.getElementById("userGuess").disabled = false;
-            document.getElementById("userGuess").value = null;   
-            document.getElementById("message").textContent = null;
-                
-    
-            
-        }
-    </script>
+      }
+      guessCount++;
+      guessField.value = "";
+      guessField.focus();
+    }
+
+    function setGameOver() {
+      guessField.disabled = true;
+      guessSubmit.disabled = true;
+      resetButton = document.createElement("button");
+      resetButton.textContent = "Start new game";
+      document.body.appendChild(resetButton);
+      resetButton.addEventListener("click", resetGame);
+    }
+
+    function resetGame() {
+      guessCount = 1;
+      let resetParas = document.querySelectorAll(".resultParas p");
+      for (let resetPara of resetParas) {
+        resetPara.textContent = "";
+      }
+      
+      // Clear specific feedback elements
+      guesses.textContent = "";
+      lastResult.textContent = "";
+      lowOrHi.textContent = "";
+      
+      resetButton.parentNode.removeChild(resetButton);
+      guessField.disabled = false;
+      guessSubmit.disabled = false;
+      guessField.value = "";
+      guessField.focus();
+      lastResult.className = "lastResult";
+      
+      randomNumber = Math.floor(Math.random() * 100) + 1;
+    }
+
+    guessSubmit.addEventListener("click", checkGuess);
+  </script>
 </body>
-</html>
+</html>   
