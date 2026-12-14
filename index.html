@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toy Shop</title>
+<meta name="claude:search" content="Toy Shop, a short text adventure about a toy company owner who learns what his decisions do to his workers. Green background, ASCII art title and scene art, a Start button that begins a looping music-box lullaby, and a mute button.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root {
+    --bg: #008000;
+    --ink: #ffffff;
+    --ink-soft: #d6f0d6;
+    --btn-bg: #f3f1d4;
+    --btn-ink: #0a4a0a;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg: #006b00; }
+  }
+  :root[data-theme="dark"] { --bg: #006b00; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: Georgia, serif; }
+  .hidden { display: none !important; }
+
+  /* Start screen */
+  .start-screen {
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2rem; padding: 1.5rem; text-align: center;
+    box-sizing: border-box;
+  }
+  pre.title {
+    margin: 0; font-family: "Courier New", Courier, monospace; font-weight: 700;
+    font-size: clamp(14px, 4.6vw, 34px); line-height: 1.1; text-align: left; white-space: pre;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.25); max-width: 100%; overflow-x: auto;
+  }
+  .tag { margin: 0; color: var(--ink-soft); font-family: "Courier New", Courier, monospace; }
+  button.start {
+    font-family: "Courier New", Courier, monospace; font-weight: 700; font-size: 1.4rem;
+    background: var(--btn-bg); color: var(--btn-ink); border: 3px solid var(--btn-ink);
+    padding: .8rem 2.4rem; cursor: pointer; box-shadow: 5px 5px 0 rgba(0,0,0,.3);
+  }
+  button.start:active { transform: translate(3px, 3px); box-shadow: 2px 2px 0 rgba(0,0,0,.3); }
+
+  .mute {
+    position: fixed; right: 1rem; top: calc(1rem + env(safe-area-inset-top, 0px)); z-index: 5;
+    font-family: "Courier New", Courier, monospace; font-size: .9rem;
+    background: var(--bg); color: var(--ink); border: 2px solid var(--ink); padding: .3rem .6rem; cursor: pointer;
+  }
+
+  /* Game */
+  .game { max-width: 600px; margin: auto; padding: 20px; padding-top: 56px; }
+  .game button.choice {
+    display: block; width: 100%; margin: 8px 0; padding: 12px;
+    background: #222; color: #eee; border: 1px solid #555; font-size: 1rem; border-radius: 6px;
+    font-family: inherit; text-align: left; cursor: pointer;
+  }
+  #art {
+    font-family: monospace; font-size: 18px; line-height: 1.1;
+    width: fit-content; max-width: 100%; margin: 0 auto 16px; overflow-x: auto;
+  }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pulse { animation: pulse 1.6s steps(2, end) infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
+  }
+</style>
+</head>
+<body>
+
+<button id="mute" class="mute hidden" aria-label="Mute music">Music: on</button>
+
+<main id="startScreen" class="start-screen">
+<pre class="title" aria-label="Toy Shop"> _____ ___  __   __
+|_   _/ _ \ \ / /
+  | || | | \ V /
+  | || |_| || |
+  |_| \___/ |_|
+
+ ____  _   _  ___  ____
+/ ___|| | | |/ _ \|  _ \
+\___ \| |_| | | | | |_) |
+ ___) |  _  | |_| |  __/
+|____/|_| |_|\___/|_|</pre>
+  <p class="tag pulse">the shop is open late tonight</p>
+  <button id="startBtn" class="start">Start</button>
+</main>
+
+<div id="gameScreen" class="game hidden">
+  <pre id="art"></pre>
+  <p id="text"></p>
+  <div id="choices"></div>
+</div>
+
+<script>
+(function () {
+/* ---------- Music (keeps playing for the whole game) ---------- */
+var ctx = null, master = null, muted = false, started = false;
+var step = 0, nextTime = 0, EIGHTH = 0.3;
+var melody = [
+  76,79,84,83,79,76, 74,77,81,79,77,74, 76,79,84,86,84,83, 81,79,77,76,0,0,
+  72,76,79,77,76,72, 71,74,77,76,74,71, 72,76,79,84,83,79, 76,0,72,0,0,0
+];
+var bass = [48,43,48,41,48,43,48,48];
+function freq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+function bell(m, t, vol, dur) {
+  var o = ctx.createOscillator(), o2 = ctx.createOscillator(), g = ctx.createGain(), g2 = ctx.createGain();
+  o.type = "sine"; o.frequency.value = freq(m);
+  o2.type = "sine"; o2.frequency.value = freq(m) * 3; g2.gain.value = 0.18;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(master);
+  o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+}
+function schedule() {
+  while (nextTime < ctx.currentTime + 0.4) {
+    var i = step % melody.length;
+    if (melody[i]) bell(melody[i], nextTime, 0.22, 1.4);
+    if (i % 6 === 0) bell(bass[(i / 6) | 0], nextTime, 0.16, 2.2);
+    nextTime += EIGHTH; step++;
+  }
+}
+function startMusic() {
+  if (started) return;
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  master = ctx.createGain(); master.gain.value = 0.7;
+  var delay = ctx.createDelay(1.0), fb = ctx.createGain(), wet = ctx.createGain();
+  delay.delayTime.value = 0.36; fb.gain.value = 0.3; wet.gain.value = 0.35;
+  master.connect(ctx.destination);
+  master.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(wet); wet.connect(ctx.destination);
+  if (ctx.state === "suspended") ctx.resume();
+  nextTime = ctx.currentTime + 0.1;
+  setInterval(schedule, 100);
+  started = true;
+}
+function setMuted(m) {
+  muted = m;
+  if (master) master.gain.setTargetAtTime(m ? 0 : 0.7, ctx.currentTime, 0.05);
+  var b = document.getElementById("mute");
+  b.textContent = m ? "Music: off" : "Music: on";
+  b.setAttribute("aria-label", m ? "Unmute music" : "Mute music");
+}
+document.getElementById("mute").addEventListener("click", function () { setMuted(!muted); });
+
+/* ---------- Game ---------- */
+const state = {
+  attributes: { compassion: 2, ambition: 4 },
+  relationships: { workers: 0, beggar: 0 },
+  flags: {}
+};
+
+const scenes = {
+  // 1. Ordinary world
+  start: {
+    art: `
+    )     )
+   (     ("
+   |     |
+___|_____|____
+|/\\/\\/\\/\\/\\/\\|
+| []  []  [] |
+|    ____    |
+|   |    |   |
+|___|____|___|
+`,
+    text: () => "You run the toy company, and every decision serves profit. Your workers put in long hours and rarely get breaks.",
+    choices: [{ label: "Walk the factory floor", go: "idea" }]
+  },
+
+  // 2. Employee's idea
+  idea: {
+    art: `
+   *     .------.
+  /o\\   |CLOSED|
+ /o*o\\  |12/24 |
+/*o*o*\\ |12/25 |
+  |||    '------'
+`,
+    text: () => "An employee approaches you: shorter hours, longer breaks, and paid time off for Christmas Eve and Christmas. 'It would help us a lot, sir.'",
+    choices: [
+      { label: "Promise it, but don't mean it",
+        effects: { flags: { promise: "empty" }, relationships: { workers: -2 } }, go: "beggar" },
+      { label: "Accept, but change the terms",
+        effects: { flags: { promise: "changed" }, relationships: { workers: -1 } }, go: "beggar" },
+      { label: "Keep the promise in full",
+        effects: { flags: { promise: "kept" }, relationships: { workers: +3 }, attributes: { compassion: +1 } }, go: "beggar" }
+    ]
+  },
+
+  // 3. The beggar (fixed point: you always take the book)
+  beggar: {
+    art: `
+    _____
+   /_____\\
+    (o_o)
+  .--/|\\==[B]
+  |   |
+  |  / \\
+  | /   \\
+`,
+    text: () => "Outside, a man in rags begs for money. Something about him seems not quite human.",
+    choices: [
+      { label: "Refuse", effects: { flags: { gave: "none" } }, go: "bookTaken" },
+      { label: "Give a little",
+        effects: { flags: { gave: "some" }, relationships: { beggar: +1 } }, go: "bookTaken" },
+      { label: "Give a lot",
+        effects: { flags: { gave: "lots" }, relationships: { beggar: +3 } }, go: "bookTaken" }
+    ]
+  },
+
+  bookTaken: {
+    art: `
+    (o_o)
+  [B]/|\\
+     |
+    / \\
+  "Free?"
+`,
+    text: () => {
+      const g = state.flags.gave;
+      if (g === "none") return "'You are on the naughty list,' he warns, and presses a free book into your hands. You take it.";
+      if (g === "some") return "'You could have given me more,' he mutters, and offers a free book. You take it.";
+      return "'Thank you, generous man,' he says warmly, and offers a free book. You take it.";
+    },
+    choices: [{ label: "Go home", go: "commercial" }]
+  },
+
+  // 4. Commercial, the book, transport
+  commercial: {
+    art: `
+ ____________
+|.----------.|
+||  TOYS!   ||
+|| \\o/  []  ||
+||__________||
+'------------'
+   _/____\\_
+`,
+    text: () => "At home, a TV commercial announces a new toy shop in town with cheaper toys. You open the beggar's book. The room dissolves.",
+    choices: [{ label: "Wake up", go: "guide" }]
+  },
+
+  // 5. The guide
+  guide: {
+    art: `
+ (>_<)
+ o-|-[]
+ O  |
+==========
+|        |
+`,
+    text: () => "You are chained at a workbench in a world where all of humanity is enslaved to make toys for almost no pay. A guide explains that you wore your employees down until they burned out. You are seeing it from the inside.",
+    choices: [{ label: "Keep working", go: "collapse1" }]
+  },
+
+  // 6. Collapses
+  collapse1: {
+    art: `
+      *THUD*
+
+ (x_x)---|--<
+ []   o-o
+~~~~~~~~~~~~~~
+`,
+    text: () => "A worker collapses beside you.",
+    choices: [
+      { label: "Pick him up",
+        effects: { flags: { helped: true }, relationships: { workers: +3 }, attributes: { compassion: +1 } },
+        go: "collapse2" },
+      { label: "Keep your head down",
+        effects: { flags: { helped: false }, relationships: { workers: -3 }, attributes: { compassion: -1 } },
+        go: "collapse2" }
+    ]
+  },
+
+  collapse2: {
+    art: `
+  *THUD*
+
+(@_@)--|--=-
+ $ ~tie~  $
+~~~~~~~~~~~~~
+`,
+    text: () => state.relationships.workers >= 3
+      ? "Later, you collapse. A coworker helps you up."
+      : "Later, you collapse. Your coworkers keep their heads down.",
+    choices: [{ label: "Keep going", go: "friendship" }]
+  },
+
+  friendship: {
+    art: () => {
+      const p = state.flags.promise;
+      if (p === "kept") return String.raw`
+\o/  \o/  \o/
+ |    |    |
+/ \  / \  / \
+~~~~~~~~~~~~~~
+"Merry Xmas!"
+`;
+      if (p === "changed") return String.raw`
+\o/   o    o
+ |   /|\  /|\
+/ \  / \  / \
+~~~~~~~~~~~~~~
+"...Merry Xmas."
+`;
+      return String.raw`
+ .    .   \o/
+ .    .    |
+ .    .   / \
+~~~~~~~~~~~~~~
+"Merry Xmas?"
+`;
+    },
+    text: () => (state.flags.helped || state.relationships.workers >= 3)
+      ? "You feel a friendship you didn't know could be so rewarding."
+      : "You feel a deep sense of loneliness.",
+    choices: [{ label: "Prepare to speak to the boss", go: "boss" }]
+  },
+
+  // 7. The boss
+  boss: {
+    art: `
+   .-----.
+   |_____|
+    (-_-)
+   <-|$|->
+     |||
+     | |
+    _| |_
+  "Partner?"
+`,
+    text: () => "The boss is a slick man in a business suit. The guide sends you into the body of the enslaved hero.",
+    choices: [
+      { label: "Bargain for better conditions",
+        effects: { flags: { bargain: "workers" }, relationships: { workers: +3 } }, go: "realize" },
+      { label: "Ask to be a partner and profit from the workers",
+        effects: { flags: { bargain: "partner" }, attributes: { ambition: +2 } }, go: "realize" }
+    ]
+  },
+
+  // 8-9. Realization
+  realize: {
+    art: () => {
+      if (state.flags.bargain === "workers") return String.raw`
+\o/ \o/ \o/
+ |   |   |
+/ \ / \ / \
+"One of us"
+`;
+      return String.raw`
+  o o o   (-_-)
+ | | |   <|$|>
+ ^ ^ ^    | |
+"Alone at top"
+`;
+    },
+    text: () => state.flags.bargain === "workers"
+      ? "Your coworkers accept you as one of them."
+      : "The boss respects you. Your coworkers do not.",
+    choices: [{ label: "Reflect", go: "back" }]
+  },
+
+  back: {
+    art: () => {
+      if (state.flags.bargain === "workers") return String.raw`
+  \ | /
+ - (*) -
+  (^_^)
+ --|$|--
+   | |
+ "Friends!"
+`;
+      return String.raw`
+   .  .  .
+   (-_-)
+  --|$|--
+    | |
+ "Alone..."
+`;
+    },
+    text: () => state.flags.bargain === "workers"
+      ? "You gave up a seat at the top to stand with your coworkers, and it felt better than any profit. Having friends over profit feels right. The guide takes you back to your world, as the boss."
+      : "You got the partnership and the boss's respect, but your coworkers turned their backs, and the silence stings. Profit without friends feels hollow. The guide takes you back to your world, as the boss.",
+    choices: [{ label: "Return", go: "rival" }]
+  },
+
+  // 11. The rival's offer
+  rival: {
+    art: `
+   (^_^)
+  --|$|--[$$]
+    | |
+   _| |_
+  "Sell?"
+`,
+    text: () => "A rival toy company offers you a better salary if you close your company, ending your employees' jobs.",
+    choices: [
+      { label: "Accept: 'Money is the best thing.'",
+        effects: { flags: { sold: true } }, go: "ending" },
+      { label: "Decline: 'As long as I'm alive, this company stays in business.'",
+        effects: { flags: { sold: false } }, go: "ending" }
+    ]
+  },
+
+  ending: {
+    art: () => {
+      if (state.flags.sold) return String.raw`
+.----------.
+|  CLOSED  |
+'----------'
+|  X    X  |
+|    __    |
+|___|XX|___|
+  $  $  $
+`;
+      if (state.relationships.workers >= 3) return String.raw`
+  \  |  /
+ -- (*) --
+  /  |  \
+.----------.
+| TOY SHOP |
+'----------'
+`;
+      return String.raw`
+  .  \ |  .
+   (~~~~~)
+  (~~~~~~~)
+.----------.
+| TOY SHOP |
+'----------'
+`;
+    },
+    text: () => state.flags.sold
+      ? "You take the money. The factory goes quiet."
+      : state.relationships.workers >= 3
+        ? "Your workers stand beside you. The company stays alive."
+        : "The company stays alive, but trust is still being rebuilt.",
+    choices: [{ label: "Play again", restart: true, go: "start" }]
+  }
+};
+
+function show(id) {
+  const scene = scenes[id];
+  const box = document.getElementById("choices");
+  const art = typeof scene.art === "function" ? scene.art() : (scene.art || "");
+  document.getElementById("art").textContent = art.replace(/^\n/, "");
+  document.getElementById("text").textContent =
+    typeof scene.text === "function" ? scene.text() : scene.text;
+  box.innerHTML = "";
+  scene.choices.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "choice";
+    b.textContent = c.label;
+    b.onclick = () => { if (c.restart) resetState(); applyEffects(c.effects); show(c.go); };
+    box.appendChild(b);
+  });
+  window.scrollTo(0, 0);
+}
+
+function resetState() {
+  state.attributes = { compassion: 2, ambition: 4 };
+  state.relationships = { workers: 0, beggar: 0 };
+  state.flags = {};
+}
+
+function applyEffects(e) {
+  if (!e) return;
+  Object.assign(state.flags, e.flags);
+  for (const k in e.relationships) state.relationships[k] += e.relationships[k];
+  for (const k in e.attributes) state.attributes[k] += e.attributes[k];
+}
+
+document.getElementById("startBtn").addEventListener("click", function () {
+  try { startMusic(); } catch (err) {}
+  document.getElementById("startScreen").classList.add("hidden");
+  document.getElementById("gameScreen").classList.remove("hidden");
+  document.getElementById("mute").classList.remove("hidden");
+  try { show("start"); } catch (err) { showError(err); }
+});
+
+function showError(m) {
+  var d = document.createElement("pre");
+  d.style.cssText = "position:fixed;left:0;right:0;bottom:0;margin:0;padding:8px;background:#000;color:#ff0;font-size:12px;white-space:pre-wrap;z-index:99";
+  d.textContent = "Error: " + m;
+  document.body.appendChild(d);
+}
+window.onerror = function (msg, src, line) { showError(msg + " (line " + line + ")"); };
+})();
+</script>
+</body>
+</html>
